@@ -378,9 +378,9 @@ public class ResultsDb implements EndpointGroup {
         }
         //unluckily for us, javalin decodes soemthing what it should not - parameter
         final String messagevalue = context.queryParam("message");
-        final Optional<String> message = messagevalue == null || messagevalue.trim() == "" ? Optional.empty() : Optional.of(URLEncoder.encode(messagevalue, StandardCharsets.UTF_8.toString()));
+        final Optional<String> message = messagevalue == null || messagevalue.isBlank() ? Optional.empty() : Optional.of(URLEncoder.encode(messagevalue, StandardCharsets.UTF_8.toString()));
         final String authorvalue = context.queryParam("author");
-        final Optional<String> author = authorvalue == null || authorvalue.trim() == "" ? Optional.empty() : Optional.of(URLEncoder.encode(authorvalue, StandardCharsets.UTF_8.toString()));
+        final Optional<String> author = authorvalue == null || authorvalue.isBlank() ? Optional.empty() : Optional.of(URLEncoder.encode(authorvalue, StandardCharsets.UTF_8.toString()));
         if (finalAction.equals(SET)) {
             return setHelper(job, nvr, buildId, score, message, author);
         } else if (finalAction.equals(DEL)) {
