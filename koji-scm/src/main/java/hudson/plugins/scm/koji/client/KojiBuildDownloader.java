@@ -92,13 +92,19 @@ public class KojiBuildDownloader implements FilePath.FileCallable<KojiBuildDownl
     @Override
     public KojiBuildDownloadResult invoke(File workspace, VirtualChannel channel) throws IOException, InterruptedException {
         if (build == null) {
-            final Build build = new KojiListBuilds(
-                    kojiBuildProviders,
-                    kojiXmlRpcApi,
-                    notProcessedNvrPredicate,
-                    maxPreviousBuilds,
-                    this
-            ).invoke(workspace, channel);
+            final Build build;
+            try {
+                build = new KojiListBuilds(
+                        kojiBuildProviders,
+                        kojiXmlRpcApi,
+                        notProcessedNvrPredicate,
+                        maxPreviousBuilds,
+                        this
+                ).invoke(workspace, channel);
+            } catch (BuildMatcher.NoBuildsFoundException ex) {
+                log("No matching remote build found: " + ex.getMessage());
+                return null;
+            }
             if (build == null) {
                 // if we are here - no remote changes on first build, exiting:
                 return null;

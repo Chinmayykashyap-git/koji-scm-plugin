@@ -1,0 +1,6 @@
+<div>
+    If checked, when checkout is invoked and no matching or unprocessed remote build is found, the build will continue without failing instead of aborting.<br/>
+    When unchecked (default), an empty checkout aborts the build with a <code>FAILURE</code> result.<br/>
+    <span style="font-weight: bold">NOTE:&nbsp;</span> When an empty checkout succeeds, no Koji environment variables (<code>KOJI_NVR</code>, <code>KOJI_RPMS_DIR</code>, <code>KOJI_RPMS</code>) are injected into the build; downstream build steps and scripts must handle their absence.<br/>
+    Actual provider or network failures still fail the build even when this option is enabled (including when multiple providers are configured and at least one fails while another returns no matching builds).
+</div>

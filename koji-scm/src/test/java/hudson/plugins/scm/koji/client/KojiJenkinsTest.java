@@ -23,12 +23,20 @@
  */
 package hudson.plugins.scm.koji.client;
 
+import hudson.FilePath;
+import hudson.Launcher;
+import hudson.model.AbstractBuild;
+import hudson.model.BuildListener;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Result;
+import hudson.model.TaskListener;
 import hudson.plugins.scm.koji.KojiBuildProvider;
+import hudson.plugins.scm.koji.KojiEnvVarsAction;
+import hudson.plugins.scm.koji.KojiRevisionState;
 import hudson.plugins.scm.koji.KojiSCM;
 import hudson.plugins.scm.koji.RealKojiXmlRpcApi;
+import hudson.scm.PollingResult;
 import hudson.tasks.Shell;
 
 import org.fakekoji.core.FakeKojiPorts;
@@ -40,12 +48,15 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.TestBuilder;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static hudson.plugins.scm.koji.client.KojiListBuildsTest.createLocalhostKojiBuildProvider;
 
@@ -226,6 +237,142 @@ public class KojiJenkinsTest {
                 true,
                 "testDenyListExcludes"
         );
+    }
+
+    private static final class RecordingTestBuilder extends TestBuilder {
+        private final AtomicBoolean executed;
+
+        RecordingTestBuilder(AtomicBoolean executed) {
+            this.executed = executed;
+        }
+
+        @Override
+        public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) throws InterruptedException, IOException {
+            executed.set(true);
+            return true;
+        }
+    }
+
+    @Test
+    public void testEmptyCheckoutFailsByDefault(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        KojiSCM scm = new KojiSCM(
+                createKojiBuildProviders(),
+                new RealKojiXmlRpcApi(
+                        "non-existing-build",
+                        "x86_64,src",
+                        "fastdebug-f24.*",
+                        "",
+                        null
+                ),
+                "rpms",
+                true,
+                false,
+                10
+        );
+        Assertions.assertFalse(scm.isAllowEmptyCheckout());
+        project.setScm(scm);
+
+        AtomicBoolean builderExecuted = new AtomicBoolean(false);
+        project.getBuildersList().add(new RecordingTestBuilder(builderExecuted));
+
+        FreeStyleBuild build = project.scheduleBuild2(0).get();
+        Assertions.assertEquals(Result.FAILURE, build.getResult());
+        Assertions.assertFalse(builderExecuted.get(), "Build step should not run when empty checkout fails");
+        Assertions.assertNull(build.getAction(KojiEnvVarsAction.class));
+    }
+
+    @Test
+    public void testEmptyCheckoutAllowedSucceeds(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        KojiSCM scm = new KojiSCM(
+                createKojiBuildProviders(),
+                new RealKojiXmlRpcApi(
+                        "non-existing-build",
+                        "x86_64,src",
+                        "fastdebug-f24.*",
+                        "",
+                        null
+                ),
+                "rpms",
+                true,
+                false,
+                10
+        );
+        scm.setAllowEmptyCheckout(true);
+        Assertions.assertTrue(scm.isAllowEmptyCheckout());
+        project.setScm(scm);
+
+        AtomicBoolean builderExecuted = new AtomicBoolean(false);
+        project.getBuildersList().add(new RecordingTestBuilder(builderExecuted));
+
+        FreeStyleBuild build = project.scheduleBuild2(0).get();
+        Assertions.assertEquals(Result.SUCCESS, build.getResult());
+        Assertions.assertTrue(builderExecuted.get(), "Downstream build step should execute when allowEmptyCheckout is enabled");
+        Assertions.assertNull(build.getAction(KojiEnvVarsAction.class), "KojiEnvVarsAction should not be attached on empty checkout");
+        Assertions.assertTrue(build.getChangeSet().isEmptySet(), "ChangeLogSet should be empty on empty checkout");
+    }
+
+    @Test
+    public void testPollingReturnsNoChangesWhenNoBuildsFound(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        KojiSCM scm = new KojiSCM(
+                createKojiBuildProviders(),
+                new RealKojiXmlRpcApi(
+                        "non-existing-build",
+                        "x86_64,src",
+                        "fastdebug-f24.*",
+                        "",
+                        null
+                ),
+                "rpms",
+                true,
+                false,
+                10
+        );
+        project.setScm(scm);
+
+        FilePath workspace = j.jenkins.getWorkspaceFor(project);
+        workspace.mkdirs();
+        PollingResult result = scm.compareRemoteRevisionWith(
+                project,
+                j.createLocalLauncher(),
+                workspace,
+                TaskListener.NULL,
+                new KojiRevisionState(null)
+        );
+        Assertions.assertEquals(PollingResult.NO_CHANGES, result);
+        Assertions.assertFalse(result.hasChanges());
+    }
+
+    @Test
+    public void testAllowEmptyCheckoutConfigRoundtrip(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        KojiSCM scm = new KojiSCM(
+                createKojiBuildProviders(),
+                new RealKojiXmlRpcApi(
+                        "java-1.8.0-openjdk",
+                        "x86_64",
+                        ".*",
+                        "",
+                        ""
+                ),
+                "rpms",
+                true,
+                false,
+                10
+        );
+        scm.setAllowEmptyCheckout(true);
+        project.setScm(scm);
+
+        j.configRoundtrip(project);
+        KojiSCM roundtripped = (KojiSCM) project.getScm();
+        Assertions.assertTrue(roundtripped.isAllowEmptyCheckout());
+
+        roundtripped.setAllowEmptyCheckout(false);
+        j.configRoundtrip(project);
+        KojiSCM roundtrippedFalse = (KojiSCM) project.getScm();
+        Assertions.assertFalse(roundtrippedFalse.isAllowEmptyCheckout());
     }
 
     //TODO add test which will test that denylist and allowlist are acting in proper order

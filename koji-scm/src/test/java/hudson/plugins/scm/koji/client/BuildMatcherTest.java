@@ -233,4 +233,46 @@ public class BuildMatcherTest {
         Optional<Build> b = BuildMatcher.getLatestOfNewestBuilds(bm, null);
         Assertions.assertEquals("b-1-2", b.get().getNvr());
     }
+
+    @Test
+    public void noBuildsFoundThrowsNoBuildsFoundException() throws IOException {
+        BuildMatcher bm = new BuildMatcher(createKojiBuildProviders(), NotProcessedNvrPredicate.createNotProcessedNvrPredicate(new ArrayList<>()), 3, null) {
+            @Override
+            List<Build> getBuilds(BuildProvider buildProvider) {
+                return new ArrayList<>();
+            }
+
+            @Override
+            Build getBuild(Build build) {
+                return build;
+            }
+        };
+        Assertions.assertThrows(BuildMatcher.NoBuildsFoundException.class, bm::getBuild);
+    }
+
+    @Test
+    public void mixedProviderErrorAndEmptyThrowsRuntimeExceptionNotNoBuildsFound() throws IOException {
+        List<KojiBuildProvider> twoProviders = Arrays.asList(
+                new KojiBuildProvider("proc://failing", "proc://failing"),
+                new KojiBuildProvider("proc://empty", "proc://empty")
+        );
+        BuildMatcher bm = new BuildMatcher(twoProviders, NotProcessedNvrPredicate.createNotProcessedNvrPredicate(new ArrayList<>()), 3, null) {
+            @Override
+            List<Build> getBuilds(BuildProvider buildProvider) {
+                if ("proc://failing".equals(buildProvider.getTopUrl())) {
+                    throw new RuntimeException("Simulated provider error");
+                }
+                return new ArrayList<>();
+            }
+
+            @Override
+            Build getBuild(Build build) {
+                return build;
+            }
+        };
+        RuntimeException ex = Assertions.assertThrows(RuntimeException.class, bm::getBuild);
+        Assertions.assertFalse(ex instanceof BuildMatcher.NoBuildsFoundException,
+                "Mixed provider error + empty result should fail with a plain RuntimeException, not NoBuildsFoundException");
+        Assertions.assertTrue(ex.getMessage().contains("at least one failed"));
+    }
 }
