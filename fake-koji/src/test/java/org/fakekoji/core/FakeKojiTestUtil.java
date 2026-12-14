@@ -34,6 +34,8 @@ import java.net.BindException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Assumptions;
 
@@ -57,6 +59,16 @@ public class FakeKojiTestUtil {
     /* Because fake-koji tests if file is > 5 bytes */
     private static void createNonEmptyFile(File file) throws IOException {
         createFile(file, "Ententýky dva špalíky, čert vyletěl z elektriky!\n");
+    }
+
+    private static void setLastModifiedRecursively(File root, long time) throws IOException {
+        try (Stream<Path> paths = Files.walk(root.toPath())) {
+            for (Path path : (Iterable<Path>) paths::iterator) {
+                if (!path.toFile().setLastModified(time)) {
+                    throw new IOException("Failed to set last modified time of " + path);
+                }
+            }
+        }
     }
 
     public static void generateBuilds(File root, String n, String v, String r, String a, String... builds) throws Exception {
@@ -161,6 +173,16 @@ public class FakeKojiTestUtil {
 
         /* multiple files to test exclude list and allowlist */
         generateBuilds(localBuilds, n, v, r3, allArch, build31, build32, build33, build34, build35, build36);
+
+        /* The completion time of a fake build is the mtime of its newest file, and koji-scm picks the oldest
+         * of the newest builds. Leaving the mtimes to the clock made the choice depend on timing and on the
+         * filesystem (timestamp granularity, listing order of ties), so tests passed locally but failed on
+         * ci.jenkins.io. Set explicit, well separated times, oldest first, matching the order tests expect. */
+        long buildTime = System.currentTimeMillis() - 60L * 60L * 1000L;
+        for (String[] vr : new String[][]{{v2, r22}, {v2, r21}, {v, r1}, {v, r2}, {v, r3}}) {
+            setLastModifiedRecursively(new File(new File(new File(localBuilds, n), vr[0]), vr[1]), buildTime);
+            buildTime += 10_000L;
+        }
 
         /* create link for windows builds */
         File nFile = new File(localBuilds, n);
