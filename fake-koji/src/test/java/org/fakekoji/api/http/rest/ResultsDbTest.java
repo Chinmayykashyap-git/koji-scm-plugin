@@ -4,7 +4,6 @@ import org.fakekoji.DataGenerator;
 import org.fakekoji.jobmanager.JenkinsCliWrapper;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Disabled;
 
 import java.io.File;
 import java.io.IOException;
@@ -72,7 +71,9 @@ public class ResultsDbTest {
                     } else {
                         for(String sscore: scores) {
                             String[] scoreAndTimeStamp = sscore.split(";");
-                            if (scoreAndTimeStamp.length < 2 || scoreAndTimeStamp.length > 3) {
+                            // score;timestamp;message;author - message and author may be empty,
+                            // and split() drops trailing empty strings, so 2 to 4 parts are valid
+                            if (scoreAndTimeStamp.length < 2 || scoreAndTimeStamp.length > 4) {
                                 System.out.println("bad record3: " + line + " (" + sscore + ")");
                                 failures.incrementAndGet();
                             }
@@ -187,7 +188,6 @@ public class ResultsDbTest {
         }
     }
 
-    @Disabled
     @Test
     public void stressDb() throws IOException, InterruptedException {
         JenkinsCliWrapper.killCli();
