@@ -36,8 +36,8 @@ public class OToolJenkinsTest {
 
     @BeforeAll
     public static void setup() throws Exception {
-        javaServer = FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile());
-        javaServer.start();
+        javaServer = FakeKojiTestUtil.startOrSkipIfPortBusy(
+                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile()));
     }
 
     @AfterAll

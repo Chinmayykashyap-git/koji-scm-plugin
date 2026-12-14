@@ -30,9 +30,12 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.net.BindException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.file.Files;
+
+import org.junit.jupiter.api.Assumptions;
 
 public class FakeKojiTestUtil {
 
@@ -184,6 +187,41 @@ public class FakeKojiTestUtil {
         generateFakeKojiData(folderHolder.buildsRoot, folderHolder.reposRoot);
         final AccessibleSettings settings = DataGenerator.getSettings(folderHolder);
         return new JavaServer(settings);
+    }
+
+    /**
+     * Starts the given server. If any of its ports is already in use (e.g. another test fork
+     * is running its own fake-koji on the same fixed ports), the partially started server is
+     * stopped and the calling test is aborted (reported as skipped) instead of failed.
+     *
+     * @return the started server; never returns normally if the test was aborted
+     */
+    public static JavaServer startOrSkipIfPortBusy(JavaServer javaServer) throws Exception {
+        try {
+            javaServer.start();
+            return javaServer;
+        } catch (Exception e) {
+            BindException bindException = findBindException(e);
+            if (bindException == null) {
+                throw e;
+            }
+            try {
+                javaServer.stop();
+            } catch (Exception stopException) {
+                e.addSuppressed(stopException);
+            }
+            Assumptions.abort("Skipping, fake-koji port already in use: " + bindException.getMessage());
+            throw e; // unreachable, abort always throws
+        }
+    }
+
+    private static BindException findBindException(Throwable t) {
+        for (Throwable cause = t; cause != null; cause = cause.getCause()) {
+            if (cause instanceof BindException) {
+                return (BindException) cause;
+            }
+        }
+        return null;
     }
 
     public static int doHttpRequest(String urlString, String requestMethod) throws Exception {

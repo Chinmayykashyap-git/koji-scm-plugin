@@ -58,9 +58,9 @@ public class KojiJenkinsTest {
     public static void beforeClass() throws Exception {
         /* create fake koji server (with data) */
         temporaryFolder.toFile().mkdirs();
-        javaServer = FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile());
-        /* start fake-koji server */
-        javaServer.start();
+        /* start fake-koji server, skip if its ports are taken (e.g. by a parallel test fork) */
+        javaServer = FakeKojiTestUtil.startOrSkipIfPortBusy(
+                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile()));
     }
 
     @AfterAll

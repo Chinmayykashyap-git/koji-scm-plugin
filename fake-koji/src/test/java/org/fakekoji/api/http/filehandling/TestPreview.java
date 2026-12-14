@@ -45,9 +45,9 @@ public class TestPreview {
     @BeforeAll
     public static void beforeClass() throws Exception {
         /* create fake koji server */
-        javaServer = FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile());
-        /* start fake-koji server */
-        javaServer.start();
+        /* start fake-koji server, skip if its ports are taken (e.g. by a parallel test fork) */
+        javaServer = FakeKojiTestUtil.startOrSkipIfPortBusy(
+                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile()));
     }
 
     @AfterAll

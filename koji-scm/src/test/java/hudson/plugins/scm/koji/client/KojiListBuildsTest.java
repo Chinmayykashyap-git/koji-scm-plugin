@@ -440,10 +440,9 @@ public class KojiListBuildsTest {
     }
 
     public void testListMatchingBuildsCustom(Path temporaryFolder, KojiListBuilds worker, boolean invertAssert) throws Exception {
-        JavaServer javaServer
-                = FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile());
+        JavaServer javaServer = FakeKojiTestUtil.startOrSkipIfPortBusy(
+                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile()));
         try {
-            javaServer.start();
             Build build = worker.invoke(temporaryFolder.toFile(), null);
             if (invertAssert){
                 Assertions.assertFalse(build != null);
@@ -468,15 +467,23 @@ public class KojiListBuildsTest {
 
     @Test
     public void testListMatchingBuildsCustomInvalid(@TempDir Path temporaryFolder) throws Exception {
-        Assertions.assertThrows(RuntimeException.class, () -> {
-            KojiListBuilds worker = new KojiListBuilds(
-                    createLocalhostOnlyList(),
-                    createConfigCustomFedoraInvalid(),
-                    new NotProcessedNvrPredicate(new ArrayList<>()),
-                    10);
-            //the invertedAsser have no longer reasonable meaning. The core throws exception if nothing is found on all providers
-            testListMatchingBuildsCustom(temporaryFolder, worker, false);
-        });
+        // server is started outside of assertThrows, so that a skip (TestAbortedException is a RuntimeException)
+        // due to busy port is not mistaken for the expected exception
+        JavaServer javaServer = FakeKojiTestUtil.startOrSkipIfPortBusy(
+                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile()));
+        try {
+            Assertions.assertThrows(RuntimeException.class, () -> {
+                KojiListBuilds worker = new KojiListBuilds(
+                        createLocalhostOnlyList(),
+                        createConfigCustomFedoraInvalid(),
+                        new NotProcessedNvrPredicate(new ArrayList<>()),
+                        10);
+                //the invertedAsser have no longer reasonable meaning. The core throws exception if nothing is found on all providers
+                worker.invoke(temporaryFolder.toFile(), null);
+            });
+        } finally {
+            javaServer.stop();
+        }
     }
 
     @Test
