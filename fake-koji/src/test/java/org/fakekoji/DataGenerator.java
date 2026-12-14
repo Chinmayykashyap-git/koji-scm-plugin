@@ -2,6 +2,7 @@ package org.fakekoji;
 
 import org.apache.commons.io.FileUtils;
 import org.fakekoji.core.AccessibleSettings;
+import org.fakekoji.core.FakeKojiPorts;
 import org.fakekoji.core.utils.matrix.SummaryReportRunner;
 import org.fakekoji.functional.Result;
 import org.fakekoji.functional.Tuple;
@@ -2127,6 +2128,10 @@ public class DataGenerator {
     }
 
     public static AccessibleSettings getSettings(FolderHolder folderHolder) throws MalformedURLException {
+        return getSettings(folderHolder, FakeKojiPorts.DEFAULT);
+    }
+
+    public static AccessibleSettings getSettings(FolderHolder folderHolder, FakeKojiPorts ports) throws MalformedURLException {
         return new AccessibleSettings(
                 folderHolder.buildsRoot,
                 folderHolder.reposRoot,
@@ -2140,10 +2145,10 @@ public class DataGenerator {
                 getNullableString("jenkins.test.ssh.user"),
                 getNullableString("jenkins.test.ssh.keypath"),
                 new URL(COMPARE_URL),
-                JavaServerConstants.DFAULT_RP2C_PORT,
-                JavaServerConstants.DFAULT_DWNLD_PORT,
-                JavaServerConstants.DFAULT_SCP_PORT,
-                JavaServerConstants.DFAULT_WEBAP_PORT,
+                ports.xmlRpc,
+                ports.download,
+                ports.scp,
+                ports.webapp,
                 Collections.unmodifiableList(new ArrayList<>()),
                 Collections.unmodifiableList(new ArrayList<>())
         );

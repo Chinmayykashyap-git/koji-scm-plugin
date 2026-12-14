@@ -145,6 +145,14 @@ abstract class BuildMatcher {
         return cache.obtain(url, params);
     }
 
+    /**
+     * Drops all cached xml-rpc responses of the given url. Needed e.g. when a different
+     * koji (like a fresh fake-koji in tests) starts to listen on the same url.
+     */
+    public static void clearCachedResponses(String url) {
+        cache.clear(url);
+    }
+
     public static int compareBuildsByCompletionTime(Build b1, Build b2) {
         return compareKojiTime(b1.getCompletionTime(), b2.getCompletionTime(), Constants.DTF);
 

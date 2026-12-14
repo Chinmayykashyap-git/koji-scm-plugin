@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.stream.Stream;
 
+import org.fakekoji.core.FakeKojiPorts;
 import org.fakekoji.core.FakeKojiTestUtil;
 import org.fakekoji.server.JavaServer;
 import org.fakekoji.xmlrpc.server.JavaServerConstants;
@@ -34,6 +35,9 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 public class KojiListBuildsTest {
+
+    /** fresh free ports for each test (JUnit creates a new test instance per test method) */
+    private final FakeKojiPorts ports = FakeKojiPorts.allocateFree();
 
     private static void strToFile(String s, File f) throws FileNotFoundException, IOException {
         try (BufferedWriter bw = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(f)))) {
@@ -57,10 +61,10 @@ public class KojiListBuildsTest {
         );
     }
 
-    static KojiBuildProvider createLocalhostKojiBuildProvider() {
+    static KojiBuildProvider createLocalhostKojiBuildProvider(FakeKojiPorts ports) {
         return new KojiBuildProvider(
-                "http://localhost:" + JavaServerConstants.DFAULT_RP2C_PORT+ "/RPC2",
-                "http://localhost:" + JavaServerConstants.DFAULT_DWNLD_PORT
+                ports.xmlRpcUrl("localhost"),
+                ports.downloadUrl("localhost")
         );
     }
 
@@ -93,8 +97,8 @@ public class KojiListBuildsTest {
         return Collections.singletonList(createKojiHubKojiBuildProvider());
     }
 
-    static List<KojiBuildProvider> createLocalhostOnlyList() {
-        return Collections.singletonList(createLocalhostKojiBuildProvider());
+    static List<KojiBuildProvider> createLocalhostOnlyList(FakeKojiPorts ports) {
+        return Collections.singletonList(createLocalhostKojiBuildProvider(ports));
     }
 
     static List<KojiBuildProvider> createHydraOnlyList() {
@@ -440,8 +444,11 @@ public class KojiListBuildsTest {
     }
 
     public void testListMatchingBuildsCustom(Path temporaryFolder, KojiListBuilds worker, boolean invertAssert) throws Exception {
+        // xml-rpc responses are cached per url in a static (per JVM) cache; a previous fake-koji on the
+        // same url had different build ids (they are derived from the data dir path), so drop them
+        BuildMatcher.clearCachedResponses(ports.xmlRpcUrl("localhost"));
         JavaServer javaServer = FakeKojiTestUtil.startOrSkipIfPortBusy(
-                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile()));
+                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile(), ports));
         try {
             Build build = worker.invoke(temporaryFolder.toFile(), null);
             if (invertAssert){
@@ -457,7 +464,7 @@ public class KojiListBuildsTest {
     @Test
     public void testListMatchingBuildsCustomFedoraSlowDebug(@TempDir Path temporaryFolder) throws Exception {
         KojiListBuilds worker = new KojiListBuilds(
-                createLocalhostOnlyList(),
+                createLocalhostOnlyList(ports),
                 createConfigCustomFedoraSlowdebug(),
                 new NotProcessedNvrPredicate(new ArrayList<>()),
                 10
@@ -469,12 +476,15 @@ public class KojiListBuildsTest {
     public void testListMatchingBuildsCustomInvalid(@TempDir Path temporaryFolder) throws Exception {
         // server is started outside of assertThrows, so that a skip (TestAbortedException is a RuntimeException)
         // due to busy port is not mistaken for the expected exception
+        // xml-rpc responses are cached per url in a static (per JVM) cache; a previous fake-koji on the
+        // same url had different build ids (they are derived from the data dir path), so drop them
+        BuildMatcher.clearCachedResponses(ports.xmlRpcUrl("localhost"));
         JavaServer javaServer = FakeKojiTestUtil.startOrSkipIfPortBusy(
-                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile()));
+                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile(), ports));
         try {
             Assertions.assertThrows(RuntimeException.class, () -> {
                 KojiListBuilds worker = new KojiListBuilds(
-                        createLocalhostOnlyList(),
+                        createLocalhostOnlyList(ports),
                         createConfigCustomFedoraInvalid(),
                         new NotProcessedNvrPredicate(new ArrayList<>()),
                         10);
@@ -489,7 +499,7 @@ public class KojiListBuildsTest {
     @Test
     public void testListMatchingBuildsCustomFedoraRelease(@TempDir Path temporaryFolder) throws Exception {
         KojiListBuilds worker = new KojiListBuilds(
-                createLocalhostOnlyList(),
+                createLocalhostOnlyList(ports),
                 createConfigCustomFedoraRelease(),
                 new NotProcessedNvrPredicate(new ArrayList<>()),
                 10
@@ -521,7 +531,7 @@ public class KojiListBuildsTest {
     @Test
     public void testListMatchingBuildsCustomFsrcOnly(@TempDir Path temporaryFolder) throws Exception {
         KojiListBuilds worker = new KojiListBuilds(
-                createLocalhostOnlyList(),
+                createLocalhostOnlyList(ports),
                 createConfigCustomFedoraSrcOnly(),
                 new NotProcessedNvrPredicate(new ArrayList<>()),
                 10
@@ -532,7 +542,7 @@ public class KojiListBuildsTest {
     @Test
     public void testListMatchingBuildsCustomWindows(@TempDir Path temporaryFolder) throws Exception {
         KojiListBuilds worker = new KojiListBuilds(
-                createLocalhostOnlyList(),
+                createLocalhostOnlyList(ports),
                 createConfigCustomWindows(),
                 new NotProcessedNvrPredicate(new ArrayList<>()),
                 10
@@ -543,7 +553,7 @@ public class KojiListBuildsTest {
     @Test
     public void testListMatchingBuildsCustomRhel(@TempDir Path temporaryFolder) throws Exception {
         KojiListBuilds worker = new KojiListBuilds(
-                createLocalhostOnlyList(),
+                createLocalhostOnlyList(ports),
                 createConfigCustomRhel7(),
                 new NotProcessedNvrPredicate(new ArrayList<>()),
                 10

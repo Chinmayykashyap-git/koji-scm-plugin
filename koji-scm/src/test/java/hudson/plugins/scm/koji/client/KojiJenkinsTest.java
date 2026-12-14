@@ -31,6 +31,7 @@ import hudson.plugins.scm.koji.KojiSCM;
 import hudson.plugins.scm.koji.RealKojiXmlRpcApi;
 import hudson.tasks.Shell;
 
+import org.fakekoji.core.FakeKojiPorts;
 import org.fakekoji.core.FakeKojiTestUtil;
 import org.fakekoji.server.JavaServer;
 import org.junit.jupiter.api.AfterAll;
@@ -53,14 +54,19 @@ public class KojiJenkinsTest {
     @TempDir
     static Path temporaryFolder;
     public static JavaServer javaServer = null;
+    private static FakeKojiPorts ports;
 
     @BeforeAll
     public static void beforeClass() throws Exception {
         /* create fake koji server (with data) */
         temporaryFolder.toFile().mkdirs();
         /* start fake-koji server, skip if its ports are taken (e.g. by a parallel test fork) */
+        ports = FakeKojiPorts.allocateFree();
+        // xml-rpc responses are cached per url in a static (per JVM) cache; a previous fake-koji on the
+        // same url had different build ids (they are derived from the data dir path), so drop them
+        BuildMatcher.clearCachedResponses(ports.xmlRpcUrl("localhost"));
         javaServer = FakeKojiTestUtil.startOrSkipIfPortBusy(
-                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile()));
+                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile(), ports));
     }
 
     @AfterAll
@@ -72,7 +78,7 @@ public class KojiJenkinsTest {
     }
 
     private List<KojiBuildProvider> createKojiBuildProviders() {
-        return Collections.singletonList(createLocalhostKojiBuildProvider());
+        return Collections.singletonList(createLocalhostKojiBuildProvider(ports));
     }
 
     public void runTest(JenkinsRule j, RealKojiXmlRpcApi kojiXmlRpcApi, String shellScript, boolean successExpected, String id) throws Exception {

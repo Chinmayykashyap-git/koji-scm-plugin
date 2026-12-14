@@ -292,6 +292,17 @@ public class RemoteRequestsCache {
         ensure(u).remove(params);
     }
 
+    /**
+     * Drops all cached responses of the given url (all methods, all params).
+     */
+    public void clear(final String url) {
+        try {
+            cache.remove(new URL(url).toExternalForm());
+        } catch (MalformedURLException ex) {
+            throw new RuntimeException(ex);
+        }
+    }
+
     private synchronized Object get(final URL u, XmlRpcRequestParams params) {
         if (cacheRefreshRateMinutes == 0) {
             return null;

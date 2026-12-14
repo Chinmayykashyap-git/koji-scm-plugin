@@ -7,9 +7,9 @@ import hudson.plugins.scm.koji.FakeKojiXmlRpcApi;
 import hudson.plugins.scm.koji.KojiBuildProvider;
 import hudson.plugins.scm.koji.KojiSCM;
 import hudson.tasks.Shell;
+import org.fakekoji.core.FakeKojiPorts;
 import org.fakekoji.core.FakeKojiTestUtil;
 import org.fakekoji.server.JavaServer;
-import org.fakekoji.xmlrpc.server.JavaServerConstants;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
@@ -33,11 +33,16 @@ public class OToolJenkinsTest {
 
 
     private static JavaServer javaServer = null;
+    private static FakeKojiPorts ports;
 
     @BeforeAll
     public static void setup() throws Exception {
+        ports = FakeKojiPorts.allocateFree();
+        // xml-rpc responses are cached per url in a static (per JVM) cache; a previous fake-koji on the
+        // same url had different build ids (they are derived from the data dir path), so drop them
+        BuildMatcher.clearCachedResponses(ports.xmlRpcUrl("localhost"));
         javaServer = FakeKojiTestUtil.startOrSkipIfPortBusy(
-                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile()));
+                FakeKojiTestUtil.createDefaultFakeKojiServerWithData(temporaryFolder.toFile(), ports));
     }
 
     @AfterAll
@@ -212,8 +217,8 @@ public class OToolJenkinsTest {
 
     private KojiBuildProvider createLocalhostBuildProvider() {
         return new KojiBuildProvider(
-                "http://localhost:" + JavaServerConstants.DFAULT_RP2C_PORT + "/RPC2",
-                "http://localhost:" + JavaServerConstants.DFAULT_DWNLD_PORT
+                ports.xmlRpcUrl("localhost"),
+                ports.downloadUrl("localhost")
         );
     }
 }

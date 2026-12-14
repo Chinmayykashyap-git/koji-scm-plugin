@@ -183,9 +183,17 @@ public class FakeKojiTestUtil {
     }
 
     public static JavaServer createDefaultFakeKojiServerWithData(File tmpDir) throws Exception {
+        return createDefaultFakeKojiServerWithData(tmpDir, FakeKojiPorts.DEFAULT);
+    }
+
+    /**
+     * @param ports ports the server will listen on, usually {@link FakeKojiPorts#allocateFree()};
+     *              clients of the server must be pointed to the same ports
+     */
+    public static JavaServer createDefaultFakeKojiServerWithData(File tmpDir, FakeKojiPorts ports) throws Exception {
         final DataGenerator.FolderHolder folderHolder = DataGenerator.initFoldersOnFileRoot(tmpDir.toPath());
         generateFakeKojiData(folderHolder.buildsRoot, folderHolder.reposRoot);
-        final AccessibleSettings settings = DataGenerator.getSettings(folderHolder);
+        final AccessibleSettings settings = DataGenerator.getSettings(folderHolder, ports);
         return new JavaServer(settings);
     }
 
