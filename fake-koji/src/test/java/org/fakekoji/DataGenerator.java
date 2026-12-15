@@ -1941,6 +1941,9 @@ public class DataGenerator {
 
             for (final JDKProject jdkProject : getJDKProjects()) {
                 configManager.jdkProjectManager.create(jdkProject);
+                // create() clones the repo in a background thread which stores the project again when done.
+                // Wait for it, so it can not write into the configs of a following test reusing the same folder.
+                configManager.jdkProjectManager.getCloningThread().join();
             }
 
             for (final JDKTestProject jdkTestProject : getJDKTestProjects()) {
@@ -1951,7 +1954,7 @@ public class DataGenerator {
             for (final BuildProvider buildProvider : buildProviderSet) {
                 configManager.buildProviderManager.create(buildProvider);
             }
-        } catch (StorageException | ManagementException e) {
+        } catch (StorageException | ManagementException | InterruptedException e) {
             throw new RuntimeException(e);
         }
     }
@@ -1965,7 +1968,6 @@ public class DataGenerator {
                 "JDK_VERSION=$1\n" +
                 "SRC_URL=$2\n" +
                 "DEST_PATH=$3\n" +
-                "sleep 5s\n" +
                 "[ \"$SRC_URL\" == \"" + INVALID_PROJECT_URL + "\" ] && exit 1\n" +
                 "echo \"$JDK_VERSION\n$SRC_URL\n\" > $DEST_PATH\n";
         Utils.writeToFile(

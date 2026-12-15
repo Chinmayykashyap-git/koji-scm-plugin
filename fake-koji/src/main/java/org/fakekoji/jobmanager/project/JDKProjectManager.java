@@ -168,7 +168,7 @@ public class JDKProjectManager implements Manager<JDKProject> {
         );
     }
 
-    Thread getCloningThread() {
+    public Thread getCloningThread() {
         return cloningThread;
     }
 
