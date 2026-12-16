@@ -14,7 +14,7 @@
 
     <properties>
         <fake.koji.main.class>org.fakekoji.server.JavaServer</fake.koji.main.class>
-        <node.version>v16.13.1</node.version>
+        <node.version>v26.15.0</node.version>
         <yarn.version>v1.22.17</yarn.version>
         <headless>false</headless>
 <enforcer.skip>true</enforcer.skip>
@@ -147,6 +147,10 @@
             <plugin>
                 <configuration>
                     <skip>${headless}</skip>
+                    <!-- run yarn on the node installed by frontend-maven-plugin, not whatever node is on the system PATH -->
+                    <environmentVariables>
+                        <PATH>${project.parent.basedir}/webapp/node${path.separator}${env.PATH}</PATH>
+                    </environmentVariables>
                 </configuration>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
