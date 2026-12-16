@@ -8,6 +8,7 @@ import hudson.plugins.scm.koji.model.RPM;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -235,7 +236,32 @@ public class BuildMatcherTest {
     }
 
     @Test
-    public void noBuildsFoundThrowsNoBuildsFoundException() throws IOException {
+    public void allMatchingBuildsAlreadyProcessedThrowsNoNewBuildsException() throws IOException {
+        BuildMatcher bm = new BuildMatcher(
+                createKojiBuildProviders(),
+                NotProcessedNvrPredicate.createNotProcessedNvrPredicate(Arrays.asList("b-1-1", "b-1-2")),
+                3,
+                null
+        ) {
+            @Override
+            List<Build> getBuilds(BuildProvider buildProvider) {
+                return Arrays.asList(
+                        new Build(1, "b", "1", "1", "b-1-1", "2020-01-01 00:00:00", null, null, null, null),
+                        new Build(2, "b", "1", "2", "b-1-2", "2020-01-02 00:00:00", null, null, null, null)
+                );
+            }
+
+            @Override
+            Build getBuild(Build build) {
+                return build;
+            }
+        };
+        NoNewBuildsException ex = Assertions.assertThrows(NoNewBuildsException.class, bm::getBuild);
+        Assertions.assertTrue(ex.getMessage().contains("already been processed"));
+    }
+
+    @Test
+    public void noMatchingBuildsThrowsRuntimeExceptionNotNoNewBuilds() throws IOException {
         BuildMatcher bm = new BuildMatcher(createKojiBuildProviders(), NotProcessedNvrPredicate.createNotProcessedNvrPredicate(new ArrayList<>()), 3, null) {
             @Override
             List<Build> getBuilds(BuildProvider buildProvider) {
@@ -247,11 +273,14 @@ public class BuildMatcherTest {
                 return build;
             }
         };
-        Assertions.assertThrows(BuildMatcher.NoBuildsFoundException.class, bm::getBuild);
+        RuntimeException ex = Assertions.assertThrows(RuntimeException.class, bm::getBuild);
+        Assertions.assertFalse(ex instanceof NoNewBuildsException,
+                "Zero matching builds should fail with a plain RuntimeException, not NoNewBuildsException");
+        Assertions.assertTrue(ex.getMessage().contains("no matching builds found"));
     }
 
     @Test
-    public void mixedProviderErrorAndEmptyThrowsRuntimeExceptionNotNoBuildsFound() throws IOException {
+    public void mixedProviderErrorAndEmptyThrowsRuntimeExceptionNotNoNewBuilds() throws IOException {
         List<KojiBuildProvider> twoProviders = Arrays.asList(
                 new KojiBuildProvider("proc://failing", "proc://failing"),
                 new KojiBuildProvider("proc://empty", "proc://empty")
@@ -271,8 +300,41 @@ public class BuildMatcherTest {
             }
         };
         RuntimeException ex = Assertions.assertThrows(RuntimeException.class, bm::getBuild);
-        Assertions.assertFalse(ex instanceof BuildMatcher.NoBuildsFoundException,
-                "Mixed provider error + empty result should fail with a plain RuntimeException, not NoBuildsFoundException");
+        Assertions.assertFalse(ex instanceof NoNewBuildsException,
+                "Mixed provider error + empty result should fail with a plain RuntimeException, not NoNewBuildsException");
+        Assertions.assertTrue(ex.getMessage().contains("at least one failed"));
+    }
+
+    @Test
+    public void mixedProviderErrorAndAllProcessedThrowsRuntimeExceptionNotNoNewBuilds() throws IOException {
+        List<KojiBuildProvider> twoProviders = Arrays.asList(
+                new KojiBuildProvider("proc://failing", "proc://failing"),
+                new KojiBuildProvider("proc://processed", "proc://processed")
+        );
+        BuildMatcher bm = new BuildMatcher(
+                twoProviders,
+                NotProcessedNvrPredicate.createNotProcessedNvrPredicate(Collections.singletonList("b-1-1")),
+                3,
+                null
+        ) {
+            @Override
+            List<Build> getBuilds(BuildProvider buildProvider) {
+                if ("proc://failing".equals(buildProvider.getTopUrl())) {
+                    throw new RuntimeException("Simulated provider error");
+                }
+                return Collections.singletonList(
+                        new Build(1, "b", "1", "1", "b-1-1", "2020-01-01 00:00:00", null, null, null, null)
+                );
+            }
+
+            @Override
+            Build getBuild(Build build) {
+                return build;
+            }
+        };
+        RuntimeException ex = Assertions.assertThrows(RuntimeException.class, bm::getBuild);
+        Assertions.assertFalse(ex instanceof NoNewBuildsException,
+                "Mixed provider error + already-processed builds should fail with a plain RuntimeException, not NoNewBuildsException");
         Assertions.assertTrue(ex.getMessage().contains("at least one failed"));
     }
 }

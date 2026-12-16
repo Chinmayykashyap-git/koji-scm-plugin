@@ -46,7 +46,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-public abstract class BuildMatcher {
+abstract class BuildMatcher {
 
     public enum OrderBy {
         DATE, VERSION
@@ -67,12 +67,6 @@ public abstract class BuildMatcher {
         this.logger = logger;
     }
 
-    public static class NoBuildsFoundException extends RuntimeException {
-        public NoBuildsFoundException(String message) {
-            super(message);
-        }
-    }
-
     /**
      * This sorts and filter in following way:
      *
@@ -89,6 +83,7 @@ public abstract class BuildMatcher {
      */
     public static Stream<Build> listBuilds(BuildMatcher bm, LoggerHelp logger) {
         boolean hadError = false;
+        boolean hadMatchingBuilds = false;
         for (KojiBuildProvider provider : bm.buildProviders) {
             List<Build> builds;
             try {
@@ -100,6 +95,7 @@ public abstract class BuildMatcher {
                     LOG.debug("No builds found from " + provider.getTopUrl() + ", trying next one");
                     continue;
                 }
+                hadMatchingBuilds = true;
                 List<Build> filteredBuilds = builds.stream()
                         .sorted(BuildMatcher::compare)
                         .limit(bm.maxBuilds)
@@ -123,10 +119,13 @@ public abstract class BuildMatcher {
                 continue;
             }
         }
-        if (!hadError) {
-            throw new NoBuildsFoundException("All providers tried, no matching builds found");
+        if (hadError) {
+            throw new RuntimeException("All providers tried; at least one failed");
         }
-        throw new RuntimeException("All providers tried; at least one failed");
+        if (hadMatchingBuilds) {
+            throw new NoNewBuildsException("All providers tried, all matching builds have already been processed");
+        }
+        throw new RuntimeException("All providers tried, no matching builds found");
 
     }
 

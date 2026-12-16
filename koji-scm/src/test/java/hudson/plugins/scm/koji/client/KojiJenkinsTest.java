@@ -31,6 +31,7 @@ import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Result;
 import hudson.model.TaskListener;
+import hudson.plugins.scm.koji.Constants;
 import hudson.plugins.scm.koji.KojiBuildProvider;
 import hudson.plugins.scm.koji.KojiEnvVarsAction;
 import hudson.plugins.scm.koji.KojiRevisionState;
@@ -51,6 +52,7 @@ import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.TestBuilder;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -239,6 +241,10 @@ public class KojiJenkinsTest {
         );
     }
 
+    //TODO add test which will test that denylist and allowlist are acting in proper order
+    //the order is crucial, the  oposite direction do not have meaning
+    //it seesm that we do nothave enough data for this in generator
+
     private static final class RecordingTestBuilder extends TestBuilder {
         private final AtomicBoolean executed;
 
@@ -253,9 +259,26 @@ public class KojiJenkinsTest {
         }
     }
 
-    @Test
-    public void testEmptyCheckoutFailsByDefault(JenkinsRule j) throws Exception {
-        FreeStyleProject project = j.createFreeStyleProject();
+    private KojiSCM createMatchingSingleBuildScm(boolean allowEmptyCheckout) {
+        KojiSCM scm = new KojiSCM(
+                createKojiBuildProviders(),
+                new RealKojiXmlRpcApi(
+                        "java-1.8.0-openjdk",
+                        "x86_64",
+                        ".*",
+                        null,
+                        ""
+                ),
+                "rpms",
+                true,
+                false,
+                1
+        );
+        scm.setAllowEmptyCheckout(allowEmptyCheckout);
+        return scm;
+    }
+
+    private KojiSCM createNonExistentPackageScm(boolean allowEmptyCheckout) {
         KojiSCM scm = new KojiSCM(
                 createKojiBuildProviders(),
                 new RealKojiXmlRpcApi(
@@ -270,6 +293,83 @@ public class KojiJenkinsTest {
                 false,
                 10
         );
+        scm.setAllowEmptyCheckout(allowEmptyCheckout);
+        return scm;
+    }
+
+    @Test
+    public void testEmptyCheckoutAllowedWhenAllBuildsProcessedSucceeds(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        KojiSCM scm = createMatchingSingleBuildScm(true);
+        Assertions.assertTrue(scm.isAllowEmptyCheckout());
+        project.setScm(scm);
+
+        AtomicBoolean builderExecuted = new AtomicBoolean(false);
+        project.getBuildersList().add(new RecordingTestBuilder(builderExecuted));
+
+        FreeStyleBuild firstBuild = project.scheduleBuild2(0).get();
+        Assertions.assertEquals(Result.SUCCESS, firstBuild.getResult());
+        Assertions.assertTrue(builderExecuted.get(), "First build should execute build step");
+        Assertions.assertNotNull(firstBuild.getAction(KojiEnvVarsAction.class), "First build should attach KojiEnvVarsAction");
+
+        // Remove build.xml so the second build queries Koji rather than re-using the stored build
+        File buildXml = new File(project.getRootDir(), Constants.BUILD_XML);
+        Assertions.assertTrue(buildXml.delete(), "build.xml should exist after first build and be deleted");
+        builderExecuted.set(false);
+
+        FreeStyleBuild secondBuild = project.scheduleBuild2(0).get();
+        Assertions.assertEquals(Result.SUCCESS, secondBuild.getResult());
+        j.assertLogContains("No updates.", secondBuild);
+        Assertions.assertTrue(builderExecuted.get(), "Downstream build step should execute when allowEmptyCheckout is enabled and all builds are already processed");
+        Assertions.assertNull(secondBuild.getAction(KojiEnvVarsAction.class), "KojiEnvVarsAction should not be attached on empty checkout");
+        Assertions.assertTrue(secondBuild.getChangeSet().isEmptySet(), "ChangeLogSet should be empty on empty checkout");
+    }
+
+    @Test
+    public void testEmptyCheckoutAllowedWithNonExistentPackageFails(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        KojiSCM scm = createNonExistentPackageScm(true);
+        Assertions.assertTrue(scm.isAllowEmptyCheckout());
+        project.setScm(scm);
+
+        AtomicBoolean builderExecuted = new AtomicBoolean(false);
+        project.getBuildersList().add(new RecordingTestBuilder(builderExecuted));
+
+        FreeStyleBuild build = project.scheduleBuild2(0).get();
+        Assertions.assertEquals(Result.FAILURE, build.getResult());
+        j.assertLogContains("no matching builds found", build);
+        Assertions.assertFalse(builderExecuted.get(), "Build step should not run when no matching builds exist at all");
+        Assertions.assertNull(build.getAction(KojiEnvVarsAction.class));
+    }
+
+    @Test
+    public void testEmptyCheckoutFailsByDefaultWhenAllBuildsProcessed(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        KojiSCM scm = createMatchingSingleBuildScm(false);
+        Assertions.assertFalse(scm.isAllowEmptyCheckout());
+        project.setScm(scm);
+
+        AtomicBoolean builderExecuted = new AtomicBoolean(false);
+        project.getBuildersList().add(new RecordingTestBuilder(builderExecuted));
+
+        FreeStyleBuild firstBuild = project.scheduleBuild2(0).get();
+        Assertions.assertEquals(Result.SUCCESS, firstBuild.getResult());
+
+        File buildXml = new File(project.getRootDir(), Constants.BUILD_XML);
+        Assertions.assertTrue(buildXml.delete(), "build.xml should exist after first build and be deleted");
+        builderExecuted.set(false);
+
+        FreeStyleBuild secondBuild = project.scheduleBuild2(0).get();
+        Assertions.assertEquals(Result.FAILURE, secondBuild.getResult());
+        j.assertLogContains("all matching builds have already been processed", secondBuild);
+        Assertions.assertFalse(builderExecuted.get(), "Build step should not run when allowEmptyCheckout is false");
+        Assertions.assertNull(secondBuild.getAction(KojiEnvVarsAction.class));
+    }
+
+    @Test
+    public void testEmptyCheckoutFailsByDefaultWithNonExistentPackage(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        KojiSCM scm = createNonExistentPackageScm(false);
         Assertions.assertFalse(scm.isAllowEmptyCheckout());
         project.setScm(scm);
 
@@ -278,59 +378,19 @@ public class KojiJenkinsTest {
 
         FreeStyleBuild build = project.scheduleBuild2(0).get();
         Assertions.assertEquals(Result.FAILURE, build.getResult());
+        j.assertLogContains("no matching builds found", build);
         Assertions.assertFalse(builderExecuted.get(), "Build step should not run when empty checkout fails");
         Assertions.assertNull(build.getAction(KojiEnvVarsAction.class));
     }
 
     @Test
-    public void testEmptyCheckoutAllowedSucceeds(JenkinsRule j) throws Exception {
+    public void testPollingAllowedReturnsNoChangesWhenAllBuildsProcessed(JenkinsRule j) throws Exception {
         FreeStyleProject project = j.createFreeStyleProject();
-        KojiSCM scm = new KojiSCM(
-                createKojiBuildProviders(),
-                new RealKojiXmlRpcApi(
-                        "non-existing-build",
-                        "x86_64,src",
-                        "fastdebug-f24.*",
-                        "",
-                        null
-                ),
-                "rpms",
-                true,
-                false,
-                10
-        );
-        scm.setAllowEmptyCheckout(true);
-        Assertions.assertTrue(scm.isAllowEmptyCheckout());
+        KojiSCM scm = createMatchingSingleBuildScm(true);
         project.setScm(scm);
 
-        AtomicBoolean builderExecuted = new AtomicBoolean(false);
-        project.getBuildersList().add(new RecordingTestBuilder(builderExecuted));
-
-        FreeStyleBuild build = project.scheduleBuild2(0).get();
-        Assertions.assertEquals(Result.SUCCESS, build.getResult());
-        Assertions.assertTrue(builderExecuted.get(), "Downstream build step should execute when allowEmptyCheckout is enabled");
-        Assertions.assertNull(build.getAction(KojiEnvVarsAction.class), "KojiEnvVarsAction should not be attached on empty checkout");
-        Assertions.assertTrue(build.getChangeSet().isEmptySet(), "ChangeLogSet should be empty on empty checkout");
-    }
-
-    @Test
-    public void testPollingReturnsNoChangesWhenNoBuildsFound(JenkinsRule j) throws Exception {
-        FreeStyleProject project = j.createFreeStyleProject();
-        KojiSCM scm = new KojiSCM(
-                createKojiBuildProviders(),
-                new RealKojiXmlRpcApi(
-                        "non-existing-build",
-                        "x86_64,src",
-                        "fastdebug-f24.*",
-                        "",
-                        null
-                ),
-                "rpms",
-                true,
-                false,
-                10
-        );
-        project.setScm(scm);
+        FreeStyleBuild firstBuild = project.scheduleBuild2(0).get();
+        Assertions.assertEquals(Result.SUCCESS, firstBuild.getResult());
 
         FilePath workspace = j.jenkins.getWorkspaceFor(project);
         workspace.mkdirs();
@@ -343,6 +403,60 @@ public class KojiJenkinsTest {
         );
         Assertions.assertEquals(PollingResult.NO_CHANGES, result);
         Assertions.assertFalse(result.hasChanges());
+    }
+
+    @Test
+    public void testPollingAllowedThrowsWhenNoMatchingBuilds(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        KojiSCM scm = createNonExistentPackageScm(true);
+        project.setScm(scm);
+
+        FilePath workspace = j.jenkins.getWorkspaceFor(project);
+        workspace.mkdirs();
+        Assertions.assertThrows(Exception.class, () -> scm.compareRemoteRevisionWith(
+                project,
+                j.createLocalLauncher(),
+                workspace,
+                TaskListener.NULL,
+                new KojiRevisionState(null)
+        ));
+    }
+
+    @Test
+    public void testPollingDefaultThrowsWhenAllBuildsProcessed(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        KojiSCM scm = createMatchingSingleBuildScm(false);
+        project.setScm(scm);
+
+        FreeStyleBuild firstBuild = project.scheduleBuild2(0).get();
+        Assertions.assertEquals(Result.SUCCESS, firstBuild.getResult());
+
+        FilePath workspace = j.jenkins.getWorkspaceFor(project);
+        workspace.mkdirs();
+        Assertions.assertThrows(Exception.class, () -> scm.compareRemoteRevisionWith(
+                project,
+                j.createLocalLauncher(),
+                workspace,
+                TaskListener.NULL,
+                new KojiRevisionState(null)
+        ));
+    }
+
+    @Test
+    public void testPollingDefaultThrowsWhenNoMatchingBuilds(JenkinsRule j) throws Exception {
+        FreeStyleProject project = j.createFreeStyleProject();
+        KojiSCM scm = createNonExistentPackageScm(false);
+        project.setScm(scm);
+
+        FilePath workspace = j.jenkins.getWorkspaceFor(project);
+        workspace.mkdirs();
+        Assertions.assertThrows(Exception.class, () -> scm.compareRemoteRevisionWith(
+                project,
+                j.createLocalLauncher(),
+                workspace,
+                TaskListener.NULL,
+                new KojiRevisionState(null)
+        ));
     }
 
     @Test
@@ -374,8 +488,4 @@ public class KojiJenkinsTest {
         KojiSCM roundtrippedFalse = (KojiSCM) project.getScm();
         Assertions.assertFalse(roundtrippedFalse.isAllowEmptyCheckout());
     }
-
-    //TODO add test which will test that denylist and allowlist are acting in proper order
-    //the order is crucial, the  oposite direction do not have meaning
-    //it seesm that we do nothave enough data for this in generator
 }
