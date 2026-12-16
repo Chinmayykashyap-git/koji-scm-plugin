@@ -405,6 +405,15 @@ public class KojiJenkinsTest {
         Assertions.assertFalse(result.hasChanges());
     }
 
+    private static <T extends Throwable> T findCause(Throwable t, Class<T> type) {
+        for (Throwable c = t; c != null; c = c.getCause()) {
+            if (type.isInstance(c)) {
+                return type.cast(c);
+            }
+        }
+        return null;
+    }
+
     @Test
     public void testPollingAllowedThrowsWhenNoMatchingBuilds(JenkinsRule j) throws Exception {
         FreeStyleProject project = j.createFreeStyleProject();
@@ -413,13 +422,19 @@ public class KojiJenkinsTest {
 
         FilePath workspace = j.jenkins.getWorkspaceFor(project);
         workspace.mkdirs();
-        Assertions.assertThrows(Exception.class, () -> scm.compareRemoteRevisionWith(
+        Exception ex = Assertions.assertThrows(Exception.class, () -> scm.compareRemoteRevisionWith(
                 project,
                 j.createLocalLauncher(),
                 workspace,
                 TaskListener.NULL,
                 new KojiRevisionState(null)
         ));
+        Assertions.assertNull(findCause(ex, NoNewBuildsException.class),
+                "Zero matching builds should not be classified as NoNewBuildsException");
+        RuntimeException cause = findCause(ex, RuntimeException.class);
+        Assertions.assertNotNull(cause, "Expected RuntimeException in cause chain, got: " + ex);
+        Assertions.assertTrue(cause.getMessage().contains("no matching builds found"),
+                "Unexpected exception message: " + cause.getMessage());
     }
 
     @Test
@@ -433,13 +448,17 @@ public class KojiJenkinsTest {
 
         FilePath workspace = j.jenkins.getWorkspaceFor(project);
         workspace.mkdirs();
-        Assertions.assertThrows(Exception.class, () -> scm.compareRemoteRevisionWith(
+        Exception ex = Assertions.assertThrows(Exception.class, () -> scm.compareRemoteRevisionWith(
                 project,
                 j.createLocalLauncher(),
                 workspace,
                 TaskListener.NULL,
                 new KojiRevisionState(null)
         ));
+        NoNewBuildsException cause = findCause(ex, NoNewBuildsException.class);
+        Assertions.assertNotNull(cause, "Expected NoNewBuildsException in cause chain, got: " + ex);
+        Assertions.assertTrue(cause.getMessage().contains("all matching builds have already been processed"),
+                "Unexpected exception message: " + cause.getMessage());
     }
 
     @Test
@@ -450,13 +469,19 @@ public class KojiJenkinsTest {
 
         FilePath workspace = j.jenkins.getWorkspaceFor(project);
         workspace.mkdirs();
-        Assertions.assertThrows(Exception.class, () -> scm.compareRemoteRevisionWith(
+        Exception ex = Assertions.assertThrows(Exception.class, () -> scm.compareRemoteRevisionWith(
                 project,
                 j.createLocalLauncher(),
                 workspace,
                 TaskListener.NULL,
                 new KojiRevisionState(null)
         ));
+        Assertions.assertNull(findCause(ex, NoNewBuildsException.class),
+                "Zero matching builds should not be classified as NoNewBuildsException");
+        RuntimeException cause = findCause(ex, RuntimeException.class);
+        Assertions.assertNotNull(cause, "Expected RuntimeException in cause chain, got: " + ex);
+        Assertions.assertTrue(cause.getMessage().contains("no matching builds found"),
+                "Unexpected exception message: " + cause.getMessage());
     }
 
     @Test
