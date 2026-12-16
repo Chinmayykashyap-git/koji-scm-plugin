@@ -68,6 +68,7 @@ public class KojiBuildDownloader implements FilePath.FileCallable<KojiBuildDownl
     private final int maxPreviousBuilds;
     private final boolean cleanDownloadDir;
     private final boolean dirPerNvr;
+    private final boolean allowEmptyCheckout;
 
     public KojiBuildDownloader(
             List<KojiBuildProvider> kojiBuildProviders,
@@ -79,6 +80,30 @@ public class KojiBuildDownloader implements FilePath.FileCallable<KojiBuildDownl
             boolean cleanDownloadDir,
             boolean dirPerNvr
     ) {
+        this(
+                kojiBuildProviders,
+                kojiXmlRpcApi,
+                notProcessedNvrPredicate,
+                build,
+                downloadDir,
+                maxPreviousBuilds,
+                cleanDownloadDir,
+                dirPerNvr,
+                false
+        );
+    }
+
+    public KojiBuildDownloader(
+            List<KojiBuildProvider> kojiBuildProviders,
+            KojiXmlRpcApi kojiXmlRpcApi,
+            Predicate<String> notProcessedNvrPredicate,
+            Build build,
+            String downloadDir,
+            int maxPreviousBuilds,
+            boolean cleanDownloadDir,
+            boolean dirPerNvr,
+            boolean allowEmptyCheckout
+    ) {
         this.kojiBuildProviders = kojiBuildProviders;
         this.kojiXmlRpcApi = kojiXmlRpcApi;
         this.notProcessedNvrPredicate = notProcessedNvrPredicate;
@@ -87,18 +112,28 @@ public class KojiBuildDownloader implements FilePath.FileCallable<KojiBuildDownl
         this.maxPreviousBuilds = maxPreviousBuilds;
         this.cleanDownloadDir = cleanDownloadDir;
         this.dirPerNvr = dirPerNvr;
+        this.allowEmptyCheckout = allowEmptyCheckout;
     }
 
     @Override
     public KojiBuildDownloadResult invoke(File workspace, VirtualChannel channel) throws IOException, InterruptedException {
         if (build == null) {
-            final Build build = new KojiListBuilds(
-                    kojiBuildProviders,
-                    kojiXmlRpcApi,
-                    notProcessedNvrPredicate,
-                    maxPreviousBuilds,
-                    this
-            ).invoke(workspace, channel);
+            final Build build;
+            try {
+                build = new KojiListBuilds(
+                        kojiBuildProviders,
+                        kojiXmlRpcApi,
+                        notProcessedNvrPredicate,
+                        maxPreviousBuilds,
+                        this
+                ).invoke(workspace, channel);
+            } catch (NoNewBuildsException ex) {
+                if (allowEmptyCheckout) {
+                    log("No new remote builds found: " + ex.getMessage());
+                    return null;
+                }
+                throw ex;
+            }
             if (build == null) {
                 // if we are here - no remote changes on first build, exiting:
                 return null;

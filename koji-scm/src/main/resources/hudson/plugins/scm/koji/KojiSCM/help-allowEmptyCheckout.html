@@ -1,0 +1,6 @@
+<div>
+    If checked, when matching remote Koji builds exist but all of them have already been processed (no new builds), checkout succeeds without failing the build and polling reports no changes.<br/>
+    When unchecked (default), both checkout and polling fail when no unprocessed remote build is available.<br/>
+    <span style="font-weight: bold">NOTE:&nbsp;</span> When an empty checkout succeeds, no Koji environment variables (<code>KOJI_NVR</code>, <code>KOJI_RPMS_DIR</code>, <code>KOJI_RPMS</code>) are injected into the build; downstream build steps and scripts must handle their absence.<br/>
+    Misconfigured package names or tag filters that match zero builds, as well as actual provider or network failures (including when multiple providers are configured and at least one fails), still fail both checkout and polling even when this option is enabled.
+</div>

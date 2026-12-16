@@ -9,6 +9,7 @@ import hudson.model.Run;
 import hudson.model.TaskListener;
 import hudson.plugins.scm.koji.client.KojiBuildDownloader;
 import hudson.plugins.scm.koji.client.KojiListBuilds;
+import hudson.plugins.scm.koji.client.NoNewBuildsException;
 import hudson.plugins.scm.koji.model.Build;
 import hudson.plugins.scm.koji.model.KojiBuildDownloadResult;
 import hudson.scm.ChangeLogParser;
@@ -53,6 +54,7 @@ public class KojiSCM extends SCM implements LoggerHelp, Serializable {
     private boolean cleanDownloadDir;
     private boolean dirPerNvr;
     private int maxPreviousBuilds;
+    private boolean allowEmptyCheckout;
     private transient TaskListener currentListener;
 
     private boolean canLog() {
@@ -167,7 +169,8 @@ public class KojiSCM extends SCM implements LoggerHelp, Serializable {
                 downloadDir,
                 maxPreviousBuilds,
                 cleanDownloadDir,
-                dirPerNvr
+                dirPerNvr,
+                allowEmptyCheckout
         );
         downloadWorker.setListener(listener);
         KojiBuildDownloadResult downloadResult = workspace.act(downloadWorker);
@@ -175,6 +178,10 @@ public class KojiSCM extends SCM implements LoggerHelp, Serializable {
         if (downloadResult == null) {
             log("Checkout finished without any results");
             listener.getLogger().println("No updates.");
+            if (allowEmptyCheckout) {
+                log("Empty checkout is allowed; continuing build without remote changes");
+                return;
+            }
             throw new AbortException("Checkout was invoked but no remote changes found");
         }
 
@@ -238,27 +245,35 @@ public class KojiSCM extends SCM implements LoggerHelp, Serializable {
 
         KojiListBuilds worker = new KojiListBuilds(iterableToList(kojiBuildProviders), kojiXmlRpcApi, createNotProcessedNvrPredicate(project), maxPreviousBuilds, this);
         final Build build;
-        if (!DESCRIPTOR.getKojiSCMConfig_requireWorkspace()) {
-            if (skipBuildingIfDesired(project)){
-                build = null;
-                log("Skipping pooling because the job is running.");
-            } else {
-                // when requiresWorkspaceForPolling is set to false (based on descriptor), worksapce may be null.
-                // but not always.  So If it os not null, the path to it is passed on.
-                // however, its usage may be invalid. See KojiListBuilds.invole comemnt about BUILD_XML
-                File wFile = null;
-                if (workspace != null) {
-                    wFile = new File(workspace.toURI().getPath());
+        try {
+            if (!DESCRIPTOR.getKojiSCMConfig_requireWorkspace()) {
+                if (skipBuildingIfDesired(project)) {
+                    build = null;
+                    log("Skipping polling because the job is running.");
+                } else {
+                    // when requiresWorkspaceForPolling is set to false (based on descriptor), workspace may be null.
+                    // but not always. So if it is not null, the path to it is passed on.
+                    // however, its usage may be invalid. See KojiListBuilds.invoke comment about BUILD_XML
+                    File wFile = null;
+                    if (workspace != null) {
+                        wFile = new File(workspace.toURI().getPath());
+                    }
+                    build = worker.invoke(wFile, null);
                 }
-                build = worker.invoke(wFile, null);
-            }
-        } else {
-            if (skipBuildingIfDesired(project)){
-                build = null;
-                log("Skipping pooling because the job is running. You have both `require workspace` and `skip poling on running', that is nonsense");
             } else {
-                build = workspace.act(worker);
+                if (skipBuildingIfDesired(project)) {
+                    build = null;
+                    log("Skipping polling because the job is running. You have both `require workspace` and `skip polling on running`, that is nonsense");
+                } else {
+                    build = workspace.act(worker);
+                }
             }
+        } catch (IOException | RuntimeException ex) {
+            if (allowEmptyCheckout && isCausedByNoNewBuilds(ex)) {
+                log("No remote changes: " + ex.getMessage());
+                return PollingResult.NO_CHANGES;
+            }
+            throw ex;
         }
 
         if (build != null) {
@@ -269,6 +284,17 @@ public class KojiSCM extends SCM implements LoggerHelp, Serializable {
         // if we are still here - no remote changes:
         log("No remote changes");
         return new PollingResult(baseline, null, PollingResult.Change.NONE);
+    }
+
+    private static boolean isCausedByNoNewBuilds(Throwable t) {
+        Throwable current = t;
+        while (current != null) {
+            if (current instanceof NoNewBuildsException) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private boolean skipBuildingIfDesired(Job<?, ?> project){
@@ -357,6 +383,15 @@ public class KojiSCM extends SCM implements LoggerHelp, Serializable {
         this.maxPreviousBuilds = maxPreviousBuilds;
     }
 
+    public boolean isAllowEmptyCheckout() {
+        return allowEmptyCheckout;
+    }
+
+    @DataBoundSetter
+    public void setAllowEmptyCheckout(boolean allowEmptyCheckout) {
+        this.allowEmptyCheckout = allowEmptyCheckout;
+    }
+
     @Override
     public String toString() {
         return
@@ -368,6 +403,7 @@ public class KojiSCM extends SCM implements LoggerHelp, Serializable {
                 "downloadDir: " + downloadDir + '\n' +
                 "cleanDownloadDir: " + cleanDownloadDir + '\n'+
                 "dirPerNvr: " + dirPerNvr + '\n' +
-                "maxPreviousBuilds: " + maxPreviousBuilds + '\n';
+                "maxPreviousBuilds: " + maxPreviousBuilds + '\n' +
+                "allowEmptyCheckout: " + allowEmptyCheckout + '\n';
     }
 }

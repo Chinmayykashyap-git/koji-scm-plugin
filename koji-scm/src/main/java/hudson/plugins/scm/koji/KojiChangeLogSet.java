@@ -47,7 +47,7 @@ public class KojiChangeLogSet extends ChangeLogSet<ChangeLogSet.Entry> {
 
     @Override
     public boolean isEmptySet() {
-        return false;
+        return entries.isEmpty();
     }
 
     @Override

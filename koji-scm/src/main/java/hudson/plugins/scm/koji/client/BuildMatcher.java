@@ -82,22 +82,34 @@ abstract class BuildMatcher {
      * you must filter after limit, otherwise strange builds will go in. The tests are covering this
      */
     public static Stream<Build> listBuilds(BuildMatcher bm, LoggerHelp logger) {
+        boolean hadError = false;
+        boolean hadMatchingBuilds = false;
         for (KojiBuildProvider provider : bm.buildProviders) {
             List<Build> builds;
             try {
                 builds = bm.getBuilds(provider.getBuildProvider());
                 if (builds.isEmpty()) {
-                    throw new RuntimeException("No builds found.");
+                    if (logger != null) {
+                        logger.log("No builds found from " + provider.getTopUrl() + ", trying next one");
+                    }
+                    LOG.debug("No builds found from " + provider.getTopUrl() + ", trying next one");
+                    continue;
                 }
+                hadMatchingBuilds = true;
                 List<Build> filteredBuilds = builds.stream()
                         .sorted(BuildMatcher::compare)
                         .limit(bm.maxBuilds)
                         .filter(build -> bm.notProcessedNvrPredicate.test(build.getNvr())).collect(Collectors.toList());
                 if (filteredBuilds.isEmpty()) {
-                    throw new RuntimeException("No filteredBuilds found.");
+                    if (logger != null) {
+                        logger.log("No filteredBuilds found from " + provider.getTopUrl() + ", trying next one");
+                    }
+                    LOG.debug("No filteredBuilds found from " + provider.getTopUrl() + ", trying next one");
+                    continue;
                 }
                 return filteredBuilds.stream();
             } catch (Exception ex) {
+                hadError = true;
                 if (logger != null) {
                     logger.log("", ex);
                     logger.log("Failed to read builds from " + provider.getTopUrl() + ", trying next one");
@@ -107,7 +119,13 @@ abstract class BuildMatcher {
                 continue;
             }
         }
-        throw new RuntimeException("All providers tried, all failed");
+        if (hadError) {
+            throw new RuntimeException("All providers tried; at least one failed");
+        }
+        if (hadMatchingBuilds) {
+            throw new NoNewBuildsException("All providers tried, all matching builds have already been processed");
+        }
+        throw new RuntimeException("All providers tried, no matching builds found");
 
     }
 

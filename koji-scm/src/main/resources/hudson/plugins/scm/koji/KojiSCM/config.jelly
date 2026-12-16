@@ -34,5 +34,9 @@
         <f:checkbox/>
     </f:entry>
 
+    <f:entry title="Allow empty checkout" field="allowEmptyCheckout">
+        <f:checkbox/>
+    </f:entry>
+
 
 </j:jelly>
